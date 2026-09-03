@@ -122,6 +122,67 @@
   }
   .hero .sub span{ font-weight:600; }
 
+  /* Investment card */
+  .invest-card{
+    background:linear-gradient(155deg, var(--teal) 0%, var(--teal-dark) 100%);
+    border-radius:20px;
+    padding:18px 20px;
+    color:#fff;
+    margin-bottom:20px;
+  }
+  .invest-top{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    margin-bottom:14px;
+  }
+  .invest-top .label{
+    font-size:12.5px;
+    font-weight:600;
+    opacity:0.85;
+    margin:0 0 4px;
+  }
+  .invest-top .amount{
+    font-family:'Fredoka',sans-serif;
+    font-weight:700;
+    font-size:28px;
+    line-height:1.1;
+    margin:0;
+  }
+  .invest-top .icon-btn{
+    background:rgba(255,255,255,0.16);
+    border:none;
+    color:#fff;
+  }
+  .invest-add-row{
+    display:flex;
+    gap:8px;
+  }
+  .invest-add-row input{
+    background:rgba(255,255,255,0.14);
+    border:1.5px solid rgba(255,255,255,0.25);
+    border-radius:12px;
+    color:#fff;
+    padding:11px 12px;
+    font-size:14px;
+    font-family:'Inter',sans-serif;
+    outline:none;
+  }
+  .invest-add-row input::placeholder{ color:rgba(255,255,255,0.65); }
+  .invest-add-row .invest-amount{ width:100px; flex-shrink:0; }
+  .invest-add-row .invest-note{ flex:1; min-width:0; }
+  .invest-add-row button{
+    background:#fff;
+    color:var(--teal-dark);
+    border:none;
+    border-radius:12px;
+    padding:0 16px;
+    font-size:14px;
+    font-weight:700;
+    cursor:pointer;
+    flex-shrink:0;
+  }
+
   /* Section title */
   .section-title{
     font-size:14px;
@@ -409,6 +470,23 @@
     </div>
   </div>
 
+  <div class="invest-card">
+    <div class="invest-top">
+      <div>
+        <p class="label">Total invested</p>
+        <p class="amount" id="investTotal">₹0</p>
+      </div>
+      <button class="icon-btn" id="investHistoryBtn" aria-label="View investment history">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l4 2"/></svg>
+      </button>
+    </div>
+    <div class="invest-add-row">
+      <input type="text" inputmode="decimal" class="invest-amount" id="investAmountInput" placeholder="₹ Amount">
+      <input type="text" class="invest-note" id="investNoteInput" placeholder="Note (optional)">
+      <button id="investAddBtn">Add</button>
+    </div>
+  </div>
+
   <p class="section-title">Category</p>
   <div class="chips" id="chipRow"></div>
 
@@ -470,6 +548,17 @@
   <div class="overlay-scroll" id="categoryOverlayScroll"></div>
 </div>
 
+<!-- Investment history overlay -->
+<div class="overlay" id="investOverlay">
+  <div class="overlay-head">
+    <h2>Investments</h2>
+    <button class="icon-btn" id="closeInvestOverlay" aria-label="Close">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="overlay-scroll" id="investOverlayScroll"></div>
+</div>
+
 <div class="toast" id="toast">
   <span id="toastMsg"></span>
   <button id="toastUndo">Undo</button>
@@ -519,8 +608,20 @@
     localStorage.setItem(CUSTOM_CAT_KEY, JSON.stringify(customCategories));
   }
 
+  const INVEST_KEY = 'littleLedgerInvestments';
+  function loadInvestments(){
+    try{
+      const raw = localStorage.getItem(INVEST_KEY);
+      return raw ? JSON.parse(raw) : [];
+    }catch(e){ return []; }
+  }
+  function saveInvestments(){
+    localStorage.setItem(INVEST_KEY, JSON.stringify(investments));
+  }
+
   let customCategories = loadCustomCategories();
   let expenses = load();
+  let investments = loadInvestments();
   let selectedCategory = DEFAULT_CATEGORIES[0].id;
   let lastDeleted = null;
   let toastTimer = null;
@@ -628,6 +729,11 @@
     el('monthTotal').textContent = formatMoney(total);
     el('monthCount').textContent = thisMonthEntries.length;
     el('allTimeTotal').textContent = formatMoney(allTime);
+  }
+
+  function renderInvestHero(){
+    const total = investments.reduce((s,e) => s + e.amount, 0);
+    el('investTotal').textContent = formatMoney(total);
   }
 
   let currentCategoryFilter = null;
@@ -777,7 +883,7 @@
   function deleteExpense(id){
     const idx = expenses.findIndex(e => e.id === id);
     if(idx === -1) return;
-    lastDeleted = { entry: expenses[idx], index: idx };
+    lastDeleted = { type:'expense', entry: expenses[idx], index: idx };
     expenses.splice(idx,1);
     save();
     renderHero();
@@ -787,17 +893,114 @@
 
   function undoDelete(){
     if(!lastDeleted) return;
-    expenses.splice(lastDeleted.index, 0, lastDeleted.entry);
+    if(lastDeleted.type === 'invest'){
+      investments.splice(lastDeleted.index, 0, lastDeleted.entry);
+      saveInvestments();
+      renderInvestHero();
+      renderInvestHistory();
+    } else {
+      expenses.splice(lastDeleted.index, 0, lastDeleted.entry);
+      save();
+      renderHero();
+      refreshHistoryViews();
+    }
     lastDeleted = null;
-    save();
-    renderHero();
-    refreshHistoryViews();
     hideToast();
   }
 
   function refreshHistoryViews(){
     if(currentCategoryFilter){ renderCategoryDetail(); }
     renderHistory();
+  }
+
+  function addInvestment(){
+    const investAmountInput = el('investAmountInput');
+    const investNoteInput = el('investNoteInput');
+    const rawAmount = investAmountInput.value.trim();
+    const amount = parseFloat(rawAmount);
+    if(!rawAmount || isNaN(amount) || amount <= 0){
+      investAmountInput.focus();
+      showToast('Enter an amount to add this');
+      return;
+    }
+    const entry = {
+      id: 'i' + Date.now() + Math.random().toString(16).slice(2),
+      amount: amount,
+      note: investNoteInput.value.trim(),
+      date: new Date().toISOString().slice(0,10),
+      createdAt: Date.now()
+    };
+    investments.push(entry);
+    saveInvestments();
+    renderInvestHero();
+    investAmountInput.value = '';
+    investNoteInput.value = '';
+    investAmountInput.focus();
+    showToast('Invested ' + formatMoney(amount));
+  }
+
+  function deleteInvestment(id){
+    const idx = investments.findIndex(e => e.id === id);
+    if(idx === -1) return;
+    lastDeleted = { type:'invest', entry: investments[idx], index: idx };
+    investments.splice(idx,1);
+    saveInvestments();
+    renderInvestHero();
+    renderInvestHistory();
+    showToast('Entry deleted', true);
+  }
+
+  function renderInvestHistory(){
+    const scroll = el('investOverlayScroll');
+    if(investments.length === 0){
+      scroll.innerHTML = `<div class="empty"><div class="big">🌳</div><p>No investments yet.<br>Add one from the main page to see it here.</p></div>`;
+      return;
+    }
+    const groups = {};
+    investments.forEach(e => {
+      const k = monthKey(e.date);
+      if(!groups[k]) groups[k] = [];
+      groups[k].push(e);
+    });
+    const keys = Object.keys(groups).sort().reverse();
+    scroll.innerHTML = '';
+    keys.forEach(k => {
+      const items = groups[k].slice().sort((a,b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+      const total = items.reduce((s,e) => s + e.amount, 0);
+      const group = document.createElement('div');
+      group.className = 'month-group';
+      const head = document.createElement('div');
+      head.className = 'month-head';
+      head.innerHTML = `<span class="m-name">${monthName(k)}</span><span class="m-total">${formatMoney(total)}</span>`;
+      group.appendChild(head);
+      items.forEach(e => {
+        const row = document.createElement('div');
+        row.className = 'entry';
+        row.innerHTML = `
+          <div class="cat-dot" style="background:var(--teal)22">🌱</div>
+          <div class="details">
+            <div class="note">${escapeHtml(e.note || 'Investment')}</div>
+            <div class="meta">${formatDate(e.date)}</div>
+          </div>
+          <div class="amt">${formatMoney(e.amount)}</div>
+          <button class="del" data-id="${e.id}" aria-label="Delete">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M9 6V4h6v2M6 6l1 14h10l1-14"/></svg>
+          </button>`;
+        group.appendChild(row);
+      });
+      scroll.appendChild(group);
+    });
+    scroll.querySelectorAll('.del').forEach(btn => {
+      btn.onclick = () => deleteInvestment(btn.dataset.id);
+    });
+  }
+
+  function openInvestOverlay(){
+    renderInvestHistory();
+    el('investOverlay').classList.add('open');
+  }
+  function closeInvestOverlay(){
+    el('investOverlay').classList.remove('open');
   }
 
   function showToast(msg, withUndo){
@@ -820,7 +1023,12 @@
   }
 
   function exportBackup(){
-    const blob = new Blob([JSON.stringify(expenses, null, 2)], { type:'application/json' });
+    const payload = {
+      expenses: expenses,
+      investments: investments,
+      customCategories: customCategories
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type:'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -837,10 +1045,22 @@
     reader.onload = function(){
       try{
         const data = JSON.parse(reader.result);
-        if(!Array.isArray(data)) throw new Error('bad format');
-        expenses = data;
+        if(Array.isArray(data)){
+          // old backup format: expenses only
+          expenses = data;
+        } else if(data && typeof data === 'object'){
+          expenses = Array.isArray(data.expenses) ? data.expenses : expenses;
+          investments = Array.isArray(data.investments) ? data.investments : investments;
+          customCategories = Array.isArray(data.customCategories) ? data.customCategories : customCategories;
+        } else {
+          throw new Error('bad format');
+        }
         save();
+        saveInvestments();
+        saveCustomCategories();
+        renderChips();
         renderHero();
+        renderInvestHero();
         renderHistory();
         showToast('Backup restored');
       }catch(e){
@@ -872,9 +1092,16 @@
   amountInput.addEventListener('keydown', e => { if(e.key === 'Enter') noteInput.focus(); });
   noteInput.addEventListener('keydown', e => { if(e.key === 'Enter') addExpense(); });
 
+  el('investAddBtn').onclick = addInvestment;
+  el('investHistoryBtn').onclick = openInvestOverlay;
+  el('closeInvestOverlay').onclick = closeInvestOverlay;
+  el('investAmountInput').addEventListener('keydown', e => { if(e.key === 'Enter') el('investNoteInput').focus(); });
+  el('investNoteInput').addEventListener('keydown', e => { if(e.key === 'Enter') addInvestment(); });
+
   applyTheme(loadTheme());
   renderChips();
   renderHero();
+  renderInvestHero();
 })();
 </script>
 </body>
